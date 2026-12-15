@@ -4,8 +4,6 @@
 
 spark is a TypeScript and Rust implementation of the Spark Bitcoin L2 protocol.
 
-Status: pre-release.
-
 Changes are tracked in [CHANGELOG.md](CHANGELOG.md); contributor rules live in [AGENTS.md](AGENTS.md).
 
 ## License
