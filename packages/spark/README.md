@@ -45,9 +45,10 @@ amounts or receivers. Authorization happens at two points, each backed by what t
 - `signIdentity` on `transfer-package` signs only when the package's `key_tweak_package` is
   byte-equal to what `prepareTransfer` sealed this session and every leaf has a recorded refund
   signature (the amount is the per-key maximum the SO verifies end-to-end). Receivers equal to
-  the bound SSP report `swap` — or nothing when `signFrost` already authorized every leaf (a
-  partially authorized SSP transfer is rejected); any other receiver reports `transfer` with
-  per-receiver totals.
+  the bound SSP report `swap`; any other receiver reports `transfer` with per-receiver totals.
+  Lightning/exit-shaped shares never suppress that package authorization: the wire package
+  signature does not bind refund jobs, so those jobs can be replaced after signing or can predate
+  this signer session. The two capabilities are therefore authorized independently.
 
 `signKeySpend`, `signHtlcTimeout` and the
 `static-deposit-refund`/`watchtower-recovery` statements report `onchain` outputs decoded from

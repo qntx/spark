@@ -18,9 +18,11 @@
  *   script or connector txid, is rejected outright.
  * - `signIdentity({kind:"transfer-package"})`: the package's `key_tweak_package` must be byte-equal
  *   to this session's recorded `prepareTransfer`, every leaf needs a recorded refund signature
- *   (amount = per-pubkey max prevout), and the receivers decide `transfer`/`swap` — or no further
- *   authorization when a `signFrost` service authorization already covered the leaves (all
- *   receivers the bound SSP).
+ *   (amount = per-pubkey max prevout), and the receivers decide `transfer`/`swap`. A prior
+ *   lightning/exit authorization never suppresses this package authorization: the package signature
+ *   does not commit to refund jobs, so those jobs can be replaced after signing and valid shares
+ *   may predate this signer session. Service shares and transfer-package signatures are independent
+ *   dangerous capabilities until the protocol binds them together.
  *
  * Non-package outflows (onchain spends with `inputSats` for fee derivation, token transactions) are
  * decoded from the transaction being signed. `authorize` runs before every outflow signature; a
@@ -219,7 +221,6 @@ export type OutflowTracker = {
       readonly exit?: { readonly connectorTx: Uint8Array; readonly exitTx: Uint8Array };
     }>,
   ) => Extract<SparkOutflow, { readonly kind: "lightning" | "exit" }> | undefined;
-  readonly markServiceAuthorized: (publicKeys: ReadonlyArray<Uint8Array>) => void;
   readonly recordSign: (signingPublicKey: Uint8Array, target: SigningTarget) => void;
   readonly recordPrepare: (
     transferId: string,
@@ -227,13 +228,10 @@ export type OutflowTracker = {
     operatorPackages: Record<string, Uint8Array>,
   ) => void;
   /**
-   * The package-time outflow to authorize, or undefined when a `signFrost` authorization already
-   * covered this transfer's leaves. Throws on mismatched or unrecorded evidence.
+   * The package-time outflow to authorize. Service-shaped shares never suppress it because the
+   * signed package payload does not bind refund jobs. Throws on mismatched or unrecorded evidence.
    */
-  readonly packageOutflow: (
-    transferId: string,
-    packageBytes: Uint8Array,
-  ) => SparkOutflow | undefined;
+  readonly packageOutflow: (transferId: string, packageBytes: Uint8Array) => SparkOutflow;
   readonly drop: (transferId: string) => void;
   readonly wipe: () => void;
 };
@@ -248,7 +246,6 @@ export function createOutflowTracker(
   // leaf signing pubkey → receivers recorded for it across pending transfers (counted for drop).
   const leafReceivers = new Map<string, Map<string, number>>();
   const receiverScripts = new Map<string, Uint8Array>();
-  const serviceAuthorized = new Set<string>();
   const identityScript = p2trScriptFromPublicKey(identityPublicKey, network);
 
   const evaluateJobs: OutflowTracker["evaluateJobs"] = (jobs) => {
@@ -532,18 +529,6 @@ export function createOutflowTracker(
       throw new SparkInputError("transfer package: SSP and non-SSP receivers in one transfer");
     }
     if (sspCount > 0) {
-      const authorized = prepared.leaves.filter((leaf) =>
-        serviceAuthorized.has(bytesToHex(leaf.publicKey)),
-      ).length;
-      if (authorized === prepared.leaves.length) {
-        // Every leaf's HTLC/connector shares were already authorized at signFrost.
-        return undefined;
-      }
-      if (authorized !== 0) {
-        throw new SparkInputError(
-          "transfer package: SSP transfer mixes service-authorized and unauthorized leaves",
-        );
-      }
       return { kind: "swap", transferId, totalSats };
     }
     const receivers = new Map<string, { identityPublicKey: Uint8Array; amountSats: number }>();
@@ -598,11 +583,6 @@ export function createOutflowTracker(
 
   return {
     evaluateJobs,
-    markServiceAuthorized: (publicKeys) => {
-      for (const pk of publicKeys) {
-        serviceAuthorized.add(bytesToHex(pk));
-      }
-    },
     recordSign,
     recordPrepare,
     packageOutflow,
@@ -611,7 +591,6 @@ export function createOutflowTracker(
       signs.clear();
       transfers.clear();
       leafReceivers.clear();
-      serviceAuthorized.clear();
       receiverScripts.clear();
     },
   };
