@@ -44,11 +44,16 @@ amounts or receivers. Authorization happens at two points, each backed by what t
   package can later be paired with any shares the signer issued.
 - `signIdentity` on `transfer-package` signs only when the package's `key_tweak_package` is
   byte-equal to what `prepareTransfer` sealed this session and every leaf has a recorded refund
-  signature (the amount is the per-key maximum the SO verifies end-to-end). Receivers equal to
-  the bound SSP report `swap`; any other receiver reports `transfer` with per-receiver totals.
-  Lightning/exit-shaped shares never suppress that package authorization: the wire package
-  signature does not bind refund jobs, so those jobs can be replaced after signing or can predate
-  this signer session. The two capabilities are therefore authorized independently.
+  signature. Receivers equal to the bound SSP report `swap`; any other receiver reports
+  `transfer` with per-receiver totals. The reported `totalSats` is signer-derived: the sum of the
+  per-leaf maximum prevouts the signer recorded before signing the package. It is not a bound on
+  the value the package moves — the wire package signature does not bind refund jobs, so the SO
+  verifies whatever jobs are submitted, not the shares the signer recorded. The signed package
+  can be re-paired with shares issued afterwards in the same session (a refund paying another
+  pending prepared transfer's receiver needs no authorization), with shares evicted from the
+  bounded record, or with shares signed in an earlier session. Lightning/exit-shaped shares never
+  suppress that package authorization either. The two capabilities are therefore authorized
+  independently, and consumers must not treat `totalSats` as an enforceable amount bound.
 
 `signKeySpend`, `signHtlcTimeout` and the
 `static-deposit-refund`/`watchtower-recovery` statements report `onchain` outputs decoded from

@@ -17,12 +17,15 @@
  *   must never be issuable unchecked; a batch mixing the two kinds, or carrying more than one HTLC
  *   script or connector txid, is rejected outright.
  * - `signIdentity({kind:"transfer-package"})`: the package's `key_tweak_package` must be byte-equal
- *   to this session's recorded `prepareTransfer`, every leaf needs a recorded refund signature
- *   (amount = per-pubkey max prevout), and the receivers decide `transfer`/`swap`. A prior
- *   lightning/exit authorization never suppresses this package authorization: the package signature
- *   does not commit to refund jobs, so those jobs can be replaced after signing and valid shares
- *   may predate this signer session. Service shares and transfer-package signatures are independent
- *   dangerous capabilities until the protocol binds them together.
+ *   to this session's recorded `prepareTransfer`, every leaf needs a recorded refund signature, and
+ *   the receivers decide `transfer`/`swap`. The reported `totalSats` is signer-derived: the sum of
+ *   the per-pubkey max prevouts recorded before the package was signed. It is not a bound on the
+ *   value moved — the package signature does not commit to refund jobs, so it can be re-paired with
+ *   shares issued afterwards in the same session (a refund paying another pending prepared
+ *   transfer's receiver needs no authorization), with shares since evicted from the bounded record,
+ *   or with shares signed in an earlier session. A prior lightning/exit authorization never
+ *   suppresses this package authorization. Service shares and transfer-package signatures are
+ *   independent dangerous capabilities until the protocol binds them together.
  *
  * Non-package outflows (onchain spends with `inputSats` for fee derivation, token transactions) are
  * decoded from the transaction being signed. `authorize` runs before every outflow signature; a
@@ -508,8 +511,10 @@ export function createOutflowTracker(
       );
     }
 
-    // Every leaf needs a recorded refund signature; the amount is the maximum prevout amount
-    // that pubkey signed this session (the SO enforces it end-to-end).
+    // Every leaf needs a recorded refund signature; the amount is the maximum prevout this
+    // signer recorded for that pubkey before signing. The SO verifies whatever refund jobs are
+    // submitted with the package, not the shares this record captured, so the derived total is
+    // not an amount bound.
     const leafAmounts = prepared.leaves.map((leaf) => {
       const record = signs.get(bytesToHex(leaf.publicKey));
       if (record === undefined) {
