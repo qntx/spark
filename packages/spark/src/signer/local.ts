@@ -67,6 +67,81 @@ import type {
 
 export { sparkAccountKey } from "./keys.ts";
 
+const copyKey = (key: SparkKey): SparkKey =>
+  key.type === "received"
+    ? { type: "received", ciphertext: new Uint8Array(key.ciphertext) }
+    : { ...key };
+
+const copySigningTarget = (target: SigningTarget): SigningTarget => ({
+  transaction: new Uint8Array(target.transaction),
+  inputIndex: target.inputIndex,
+  prevouts: target.prevouts.map((prevout) => ({
+    script: new Uint8Array(prevout.script),
+    amount: prevout.amount,
+  })),
+});
+
+const copyIdentityStatement = (statement: IdentityStatement): IdentityStatement => {
+  if (statement.kind === "so-challenge") {
+    return { ...statement, challenge: new Uint8Array(statement.challenge) };
+  }
+  if (statement.kind === "transfer-package" || statement.kind === "claim-package") {
+    return { ...statement, package: new Uint8Array(statement.package) };
+  }
+  if (statement.kind === "static-deposit-claim") {
+    return {
+      ...statement,
+      txid: new Uint8Array(statement.txid),
+      sspSignature: new Uint8Array(statement.sspSignature),
+    };
+  }
+  if (statement.kind === "static-deposit-refund") {
+    return {
+      ...statement,
+      txid: new Uint8Array(statement.txid),
+      target: copySigningTarget(statement.target),
+    };
+  }
+  if (statement.kind === "watchtower-recovery") {
+    return { ...statement, target: copySigningTarget(statement.target) };
+  }
+  if (statement.kind === "spark-invoice") {
+    return { ...statement, invoice: new Uint8Array(statement.invoice) };
+  }
+  if (statement.kind === "token-transaction") {
+    return { ...statement, partialTransaction: new Uint8Array(statement.partialTransaction) };
+  }
+  return { ...statement };
+};
+
+const copySignJob = (job: FrostSignJob): FrostSignJob => ({
+  key: copyKey(job.key),
+  target: copySigningTarget(job.target),
+  verifyingKey: new Uint8Array(job.verifyingKey),
+  commitment: {
+    hiding: new Uint8Array(job.commitment.hiding),
+    binding: new Uint8Array(job.commitment.binding),
+  },
+  operatorCommitments: job.operatorCommitments.map((operator) => ({
+    identifier: operator.identifier,
+    commitment: {
+      hiding: new Uint8Array(operator.commitment.hiding),
+      binding: new Uint8Array(operator.commitment.binding),
+    },
+  })),
+  ...(job.adaptorPublicKey === undefined
+    ? {}
+    : { adaptorPublicKey: new Uint8Array(job.adaptorPublicKey) }),
+  ...(job.exit === undefined
+    ? {}
+    : {
+        exit: {
+          connectorTx: new Uint8Array(job.exit.connectorTx),
+          exitTx: new Uint8Array(job.exit.exitTx),
+        },
+      }),
+});
+
 /**
  * Creates the local Spark signer: the implementation of {@link SparkSigner} that holds the account
  * extended private key and delegates curve-heavy FROST/ECIES/VSS work to a `SparkCrypto` backend.
@@ -94,8 +169,10 @@ export function createSparkSigner(options: {
   readonly sspIdentityPublicKey?: Uint8Array;
   /**
    * Optional gate invoked with the signer-derived {@link SparkOutflow} before every signature that
-   * sends value out (transfer packages, onchain spends, token transactions). Throwing aborts the
-   * signature; the records stay so a later authorize can be retried.
+   * sends value out (lightning/exit-shaped FROST shares, transfer packages, onchain spends, token
+   * transactions). Service shares and transfer packages are gated independently: the wire package
+   * signature does not bind refund jobs. Throwing aborts the signature; the records stay so a later
+   * authorize can be retried.
    */
   readonly authorize?: AuthorizeOutflow;
 }): SparkSigner {
@@ -197,15 +274,18 @@ export function createSparkSigner(options: {
     jobs: ReadonlyArray<FrostSignJob>,
   ): Promise<ReadonlyArray<Uint8Array>> => {
     ensureAlive();
+    // Snapshot caller-owned bytes before the first await: evaluation, authorization and the
+    // backend signature must describe one immutable transaction set.
+    const immutableJobs = jobs.map(copySignJob);
     await ready;
     ensureAlive();
-    const publicKeys = jobs.map((job) => publicKeyOf(job.key));
+    const publicKeys = immutableJobs.map((job) => publicKeyOf(job.key));
     // Whitelist before any share: a signed package can be paired with any shares the signer
     // ever issued, so HTLC/connector-shaped targets must be authorized before signing (G-SV).
     // Authorizing before frostSignJobs leaves commitments unconsumed on rejection — a retry
     // with an approving authorize works; signing failures keep consuming them.
     const batchOutflow = outflow.evaluateJobs(
-      jobs.map((job, i) => {
+      immutableJobs.map((job, i) => {
         const publicKey = publicKeys[i];
         if (publicKey === undefined) {
           throw new SparkError("signFrost: public key resolution out of range");
@@ -221,16 +301,13 @@ export function createSparkSigner(options: {
     if (batchOutflow !== undefined) {
       await authorize?.(batchOutflow);
     }
-    const shares = frostSignJobs(crypto, jobs, keys, nonces);
-    for (const [i, job] of jobs.entries()) {
+    const shares = frostSignJobs(crypto, immutableJobs, keys, nonces);
+    for (const [i, job] of immutableJobs.entries()) {
       const publicKey = publicKeys[i];
       if (publicKey === undefined) {
         throw new SparkError("signFrost: public key resolution out of range");
       }
       outflow.recordSign(publicKey, job.target);
-    }
-    if (batchOutflow !== undefined) {
-      outflow.markServiceAuthorized(batchOutflow.leaves.map((leaf) => leaf.publicKey));
     }
     return shares;
   };
@@ -246,41 +323,54 @@ export function createSparkSigner(options: {
 
   const signIdentity = async (statement: IdentityStatement): Promise<Uint8Array> => {
     ensureAlive();
+    // As in signFrost, freeze the statement before authorization can yield: the approved bytes
+    // must be exactly the bytes whose digest is signed.
+    const immutableStatement = copyIdentityStatement(statement);
     await ready;
     ensureAlive();
-    if (statement.kind === "transfer-package") {
+    if (immutableStatement.kind === "transfer-package") {
       // Fail closed: the package must be byte-equal to this signer's recorded preparation and
       // every leaf needs a recorded refund signature; authorize gates the signature itself.
-      // A service (lightning/exit) authorization at signFrost already covered this transfer —
-      // packageOutflow returns undefined then and no second authorize call is made.
-      const transferOutflow = outflow.packageOutflow(statement.transferId, statement.package);
-      if (transferOutflow !== undefined) {
-        await authorize?.(transferOutflow);
-      }
-      const { digest, format } = statementDigest(statement, statements);
+      // Service-shaped refund shares cannot discharge this package authorization: refund jobs are
+      // outside the signed payload and can be replaced after the package signature is issued.
+      const transferOutflow = outflow.packageOutflow(
+        immutableStatement.transferId,
+        immutableStatement.package,
+      );
+      await authorize?.(transferOutflow);
+      const { digest, format } = statementDigest(immutableStatement, statements);
       const signature = signDigest(digest, format, keys.identityPrivateKey, random);
-      outflow.drop(statement.transferId);
+      outflow.drop(immutableStatement.transferId);
       return signature;
     }
-    const { digest, format } = statementDigest(statement, statements);
-    if (statement.kind === "static-deposit-refund" || statement.kind === "watchtower-recovery") {
-      await authorize?.(onchainOutflow(statement.kind, statement.target));
-    } else if (statement.kind === "token-transaction") {
-      await authorize?.(tokenOutflow(statement.partialTransaction));
+    const { digest, format } = statementDigest(immutableStatement, statements);
+    if (
+      immutableStatement.kind === "static-deposit-refund" ||
+      immutableStatement.kind === "watchtower-recovery"
+    ) {
+      await authorize?.(onchainOutflow(immutableStatement.kind, immutableStatement.target));
+    } else if (immutableStatement.kind === "token-transaction") {
+      await authorize?.(tokenOutflow(immutableStatement.partialTransaction));
     }
     return signDigest(digest, format, keys.identityPrivateKey, random);
   };
 
   const signKeySpend = async (key: SparkKey, target: SigningTarget): Promise<Uint8Array> => {
     ensureAlive();
+    const immutableKey = copyKey(key);
+    const immutableTarget = copySigningTarget(target);
     await ready;
     ensureAlive();
-    await authorize?.(onchainOutflow("key-spend", target));
-    const secretKey = keys.resolve(key);
+    await authorize?.(onchainOutflow("key-spend", immutableTarget));
+    const secretKey = keys.resolve(immutableKey);
     let tweaked: Uint8Array | undefined;
     try {
       tweaked = taprootTweakPrivKey(secretKey);
-      return schnorr.sign(taprootKeySpendSighash(target), tweaked, randomBytes(random, 32));
+      return schnorr.sign(
+        taprootKeySpendSighash(immutableTarget),
+        tweaked,
+        randomBytes(random, 32),
+      );
     } finally {
       secretKey.fill(0);
       tweaked?.fill(0);
@@ -289,26 +379,32 @@ export function createSparkSigner(options: {
 
   const signHtlcTimeout = async (request: HtlcTimeoutSignRequest): Promise<Uint8Array> => {
     ensureAlive();
+    const immutableRequest: HtlcTimeoutSignRequest = {
+      ...request,
+      transaction: new Uint8Array(request.transaction),
+      paymentHash: new Uint8Array(request.paymentHash),
+      hashLockPublicKey: new Uint8Array(request.hashLockPublicKey),
+    };
     await ready;
     ensureAlive();
     await authorize?.(
       onchainOutflow("htlc-timeout", {
-        transaction: request.transaction,
-        inputIndex: request.inputIndex,
+        transaction: immutableRequest.transaction,
+        inputIndex: immutableRequest.inputIndex,
         prevouts: [
           {
             script: lightningHtlcOutputScript(
-              request.paymentHash,
-              request.hashLockPublicKey,
+              immutableRequest.paymentHash,
+              immutableRequest.hashLockPublicKey,
               keys.identityPublicKey,
             ),
-            amount: request.prevoutAmountSats,
+            amount: immutableRequest.prevoutAmountSats,
           },
         ],
       }),
     );
-    const tx = parseTransaction(request.transaction);
-    if (tx.inputsLength !== 1 || request.inputIndex !== 0) {
+    const tx = parseTransaction(immutableRequest.transaction);
+    if (tx.inputsLength !== 1 || immutableRequest.inputIndex !== 0) {
       throw new SparkInputError("htlc timeout: only the single-input sender sweep is supported");
     }
     const { sequence } = tx.getInput(0);
@@ -328,16 +424,16 @@ export function createSparkSigner(options: {
     );
     const sighash = taprootScriptSpendSighash(
       {
-        transaction: request.transaction,
-        inputIndex: request.inputIndex,
+        transaction: immutableRequest.transaction,
+        inputIndex: immutableRequest.inputIndex,
         prevouts: [
           {
             script: lightningHtlcOutputScript(
-              request.paymentHash,
-              request.hashLockPublicKey,
+              immutableRequest.paymentHash,
+              immutableRequest.hashLockPublicKey,
               keys.identityPublicKey,
             ),
-            amount: request.prevoutAmountSats,
+            amount: immutableRequest.prevoutAmountSats,
           },
         ],
       },

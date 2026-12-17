@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Fixed
+
+- `transfer-package` signatures whose receivers all are the bound SSP now always produce a `swap`
+  authorization, even when the corresponding refund shares were authorized as lightning- or
+  exit-shaped jobs. The wire package signature does not commit to refund jobs, so those shares
+  cannot prove that the package belongs to the service flow. Lightning sends and cooperative
+  exits now emit an independent `swap` authorization event after the `lightning`/`exit` event;
+  downstream consumers must handle both events before consuming a release that includes this
+  change.
+- `swap`/`transfer` `totalSats` is signer-derived from refund shares recorded before the package
+  was signed; it is not a bound on the value the signed package can move, and consumers must not
+  enforce an amount bound on it. The signed package can be re-paired with shares issued
+  afterwards in the same signer session (a refund paying any other pending prepared transfer's
+  receiver needs no authorization), with shares evicted from the bounded signer record, or with
+  shares signed in earlier sessions.
+- Authorization-bearing signer inputs are snapshotted before the asynchronous `authorize`
+  callback, so caller-side mutation during approval cannot make approval and signing cover
+  different bytes.
+
 ## 0.5.2
 
 ### Fixed

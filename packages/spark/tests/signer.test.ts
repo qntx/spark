@@ -34,7 +34,7 @@ import type { SparkInvoiceFields } from "../src/core/invoice.ts";
 import type { SparkCrypto } from "../src/crypto/index.ts";
 import { SparkCryptoError, SparkError, SparkInputError } from "../src/errors/index.ts";
 import { ChallengeSchema } from "../src/proto/gen/spark_authn_pb.ts";
-import type { SendLeafKeyTweak } from "../src/proto/gen/spark_pb.ts";
+import type { SendLeafKeyTweak, UserSignedTxSigningJob } from "../src/proto/gen/spark_pb.ts";
 import {
   ClaimLeafKeyTweaksSchema,
   ClaimPackageSchema,
@@ -43,6 +43,7 @@ import {
   SendLeafKeyTweaksSchema,
   SparkInvoiceFieldsSchema,
   TransferPackageSchema,
+  UserSignedTxSigningJobSchema,
 } from "../src/proto/gen/spark_pb.ts";
 import { PartialTokenTransactionSchema } from "../src/proto/gen/spark_token_pb.ts";
 import { ProtectedChallengeSchema } from "../src/proto/gen/ssp_authn_pb.ts";
@@ -1402,9 +1403,10 @@ describe("outflow derivation", () => {
     readonly outputScripts: ReadonlyArray<Uint8Array>;
     readonly connectorTxid?: Uint8Array;
     readonly sameScriptInputs?: number;
+    readonly inputTxid?: Uint8Array;
   }): SigningTarget {
     const tx = new Transaction({ allowUnknownOutputs: true });
-    tx.addInput({ txid: new Uint8Array(32).fill(3), index: 0 });
+    tx.addInput({ txid: options.inputTxid ?? new Uint8Array(32).fill(3), index: 0 });
     if (options.connectorTxid !== undefined) {
       tx.addInput({ txid: options.connectorTxid, index: 7 });
     }
@@ -1434,7 +1436,7 @@ describe("outflow derivation", () => {
       readonly connectorTxid?: Uint8Array;
       readonly exit?: { readonly connectorTx: Uint8Array; readonly exitTx: Uint8Array };
     },
-  ): Promise<void> {
+  ): Promise<UserSignedTxSigningJob> {
     const [commitment] = await signer.newCommitments(1);
     const { operators, verifyingKey } = frostGroup(
       0x5ea5n,
@@ -1465,6 +1467,40 @@ describe("outflow derivation", () => {
       },
     ]);
     expect(shares).toHaveLength(1);
+    if (key.type !== "leaf" && key.type !== "static-deposit") {
+      throw new Error("signRefund: received keys do not have a signer-derived public key");
+    }
+    const [signingPublicKey] = await signer.publicKeys([key]);
+    const userCommitment = commitment;
+    const [userSignature] = shares;
+    if (
+      signingPublicKey === undefined ||
+      userCommitment === undefined ||
+      userSignature === undefined
+    ) {
+      throw new Error("signRefund: signer returned incomplete signing data");
+    }
+    return create(UserSignedTxSigningJobSchema, {
+      leafId: key.type === "leaf" ? key.leafId : "",
+      signingPublicKey: new Uint8Array(signingPublicKey),
+      rawTx: target.transaction,
+      signingNonceCommitment: {
+        hiding: new Uint8Array(userCommitment.hiding),
+        binding: new Uint8Array(userCommitment.binding),
+      },
+      userSignature: new Uint8Array(userSignature),
+      signingCommitments: {
+        signingCommitments: Object.fromEntries(
+          fixtures.map((fixture) => [
+            fixture.identifier,
+            {
+              hiding: new Uint8Array(fixture.commitment.hiding),
+              binding: new Uint8Array(fixture.commitment.binding),
+            },
+          ]),
+        ),
+      },
+    });
   }
 
   /** One signFrost batch over several refund specs — batch-level rules apply to the whole call. */
@@ -1546,11 +1582,21 @@ describe("outflow derivation", () => {
     };
   }
 
-  function packageBytes(operatorPackages: Record<string, Uint8Array>): Uint8Array {
+  function packageBytes(
+    operatorPackages: Record<string, Uint8Array>,
+    jobs?: {
+      readonly cpfp?: ReadonlyArray<UserSignedTxSigningJob>;
+      readonly direct?: ReadonlyArray<UserSignedTxSigningJob>;
+      readonly directFromCpfp?: ReadonlyArray<UserSignedTxSigningJob>;
+    },
+  ): Uint8Array {
     return toBinary(
       TransferPackageSchema,
       create(TransferPackageSchema, {
+        leavesToSend: [...(jobs?.cpfp ?? [])],
         keyTweakPackage: operatorPackages,
+        directLeavesToSend: [...(jobs?.direct ?? [])],
+        directFromCpfpLeavesToSend: [...(jobs?.directFromCpfp ?? [])],
         hashVariant: HashVariant.V2,
       }),
     );
@@ -1638,7 +1684,7 @@ describe("outflow derivation", () => {
         { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
       ],
     });
-    await signRefund(
+    const refundJob = await signRefund(
       signer,
       { type: "leaf", leafId: LEAF_A },
       { leafAmount: 42_000, outputScripts: [htlcScript] },
@@ -1648,13 +1694,181 @@ describe("outflow derivation", () => {
     expect(bytesToHex(outflow.htlcOutputScript)).toBe(bytesToHex(htlcScript));
     expect(outflow.leaves).toHaveLength(1);
     expect(outflow.leaves[0]!.amountSats).toBe(42_000);
-    // The HTLC shares were authorized at signFrost: signing the package charges nothing again.
+    // The package carries the exact HTLC job, but that job is outside the signed payload: the
+    // package signature is still an independent SSP-bound capability and authorizes as a swap.
     await signer.signIdentity({
       kind: "transfer-package",
       transferId,
-      package: packageBytes(prepared.operatorPackages),
+      package: packageBytes(prepared.operatorPackages, { cpfp: [refundJob] }),
     });
+    expect(outflows).toHaveLength(2);
+    expect(outflowAs(outflows[1]!, "swap").totalSats).toBe(42_000);
+    signer.dispose();
+  });
+
+  test("lightning: repeated refund jobs for one leaf aggregate as one leaf", async () => {
+    const ssp = Point.BASE.multiply(0x555777n).toBytes(true);
+    const outflows: SparkOutflow[] = [];
+    const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
+      sspIdentityPublicKey: ssp,
+      authorize: async (o) => {
+        await Promise.resolve(outflows.push(o));
+      },
+    });
+    const identity = await signer.identityPublicKey();
+    const htlcScript = lightningSendHtlcScript({
+      paymentHash: new Uint8Array(32).fill(11),
+      sspIdentityPublicKey: ssp,
+      identityPublicKey: identity,
+    });
+    await signer.prepareTransfer({
+      transferId: "550e8400-e29b-41d4-a716-446655440055",
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const shares = await signRefundBatch(
+      signer,
+      [31, 32, 33].map((marker) => ({
+        key: { type: "leaf" as const, leafId: LEAF_A },
+        leafAmount: 6000,
+        target: refundTarget({
+          leafAmount: 6000,
+          outputScripts: [htlcScript],
+          inputTxid: new Uint8Array(32).fill(marker),
+        }),
+      })),
+    );
+    expect(shares).toHaveLength(3);
     expect(outflows).toHaveLength(1);
+    const outflow = outflowAs(outflows[0]!, "lightning");
+    expect(outflow.totalSats).toBe(6000);
+    expect(outflow.leaves).toHaveLength(1);
+    signer.dispose();
+  });
+
+  test("a completed low-value lightning flow does not cover a later SSP transfer", async () => {
+    const ssp = Point.BASE.multiply(0x555777n).toBytes(true);
+    const outflows: SparkOutflow[] = [];
+    const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
+      sspIdentityPublicKey: ssp,
+      authorize: async (o) => {
+        await Promise.resolve(outflows.push(o));
+      },
+    });
+    const identity = await signer.identityPublicKey();
+    const htlcScript = lightningSendHtlcScript({
+      paymentHash: new Uint8Array(32).fill(9),
+      sspIdentityPublicKey: ssp,
+      identityPublicKey: identity,
+    });
+    const lightningId = "550e8400-e29b-41d4-a716-446655440051";
+    const lightning = await signer.prepareTransfer({
+      transferId: lightningId,
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const lightningRefund = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_A },
+      { leafAmount: 1, outputScripts: [htlcScript] },
+    );
+    expect(outflowAs(outflows[0]!, "lightning").totalSats).toBe(1);
+    await signer.signIdentity({
+      kind: "transfer-package",
+      transferId: lightningId,
+      package: packageBytes(lightning.operatorPackages, { cpfp: [lightningRefund] }),
+    });
+    expect(outflows).toHaveLength(2);
+    expect(outflowAs(outflows[1]!, "swap").totalSats).toBe(1);
+
+    const swapId = "550e8400-e29b-41d4-a716-446655440052";
+    const swap = await signer.prepareTransfer({
+      transferId: swapId,
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const swapRefund = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_A },
+      { leafAmount: 1_000_000, receiver: ssp },
+    );
+    await signer.signIdentity({
+      kind: "transfer-package",
+      transferId: swapId,
+      package: packageBytes(swap.operatorPackages, { cpfp: [swapRefund] }),
+    });
+    expect(outflows).toHaveLength(3);
+    expect(outflowAs(outflows[2]!, "swap").totalSats).toBe(1_000_000);
+    signer.dispose();
+  });
+
+  test("an expired later swap approval cannot be bypassed by the earlier lightning flow", async () => {
+    const ssp = Point.BASE.multiply(0x555777n).toBytes(true);
+    const outflows: SparkOutflow[] = [];
+    let denyHighValueSwap = true;
+    const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
+      sspIdentityPublicKey: ssp,
+      authorize: async (o) => {
+        await Promise.resolve(outflows.push(o));
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- simulate an expired then renewed approval
+        if (denyHighValueSwap && o.kind === "swap" && o.totalSats === 1_000_000) {
+          throw new Error("approval expired");
+        }
+      },
+    });
+    const identity = await signer.identityPublicKey();
+    const htlcScript = lightningSendHtlcScript({
+      paymentHash: new Uint8Array(32).fill(10),
+      sspIdentityPublicKey: ssp,
+      identityPublicKey: identity,
+    });
+    const lightningId = "550e8400-e29b-41d4-a716-446655440053";
+    const lightning = await signer.prepareTransfer({
+      transferId: lightningId,
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const lightningRefund = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_A },
+      { leafAmount: 1, outputScripts: [htlcScript] },
+    );
+    await signer.signIdentity({
+      kind: "transfer-package",
+      transferId: lightningId,
+      package: packageBytes(lightning.operatorPackages, { cpfp: [lightningRefund] }),
+    });
+    expect(outflows.map((outflow) => outflow.kind)).toStrictEqual(["lightning", "swap"]);
+
+    const swapId = "550e8400-e29b-41d4-a716-446655440054";
+    const swap = await signer.prepareTransfer({
+      transferId: swapId,
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const swapRefund = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_A },
+      { leafAmount: 1_000_000, receiver: ssp },
+    );
+    const statement = {
+      kind: "transfer-package" as const,
+      transferId: swapId,
+      package: packageBytes(swap.operatorPackages, { cpfp: [swapRefund] }),
+    };
+    await expect(signer.signIdentity(statement)).rejects.toThrow("approval expired");
+
+    denyHighValueSwap = false;
+    const signature = await signer.signIdentity(statement);
+    expect(signature[0]).toBe(0x30);
+    const swaps = outflows.filter((outflow) => outflow.kind === "swap");
+    expect(swaps).toHaveLength(3);
+    expect(swaps[2]).toStrictEqual({ kind: "swap", transferId: swapId, totalSats: 1_000_000 });
     signer.dispose();
   });
 
@@ -1675,7 +1889,7 @@ describe("outflow derivation", () => {
       ],
     });
     const pair = exitPair();
-    await signRefund(
+    const refundJob = await signRefund(
       signer,
       { type: "leaf", leafId: LEAF_A },
       { leafAmount: 7000, outputScripts: [], connectorTxid: pair.connectorTxid, exit: pair },
@@ -1688,9 +1902,10 @@ describe("outflow derivation", () => {
     await signer.signIdentity({
       kind: "transfer-package",
       transferId,
-      package: packageBytes(prepared.operatorPackages),
+      package: packageBytes(prepared.operatorPackages, { cpfp: [refundJob] }),
     });
-    expect(outflows).toHaveLength(1);
+    expect(outflows).toHaveLength(2);
+    expect(outflowAs(outflows[1]!, "swap").totalSats).toBe(7000);
     signer.dispose();
   });
 
@@ -1863,6 +2078,64 @@ describe("outflow derivation", () => {
     signer.dispose();
   });
 
+  test("signFrost snapshots caller-owned bytes before authorization", async () => {
+    let authorizationCalls = 0;
+    const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
+      authorize: async () => {
+        authorizationCalls += 1;
+        target.transaction.fill(0);
+        await Promise.resolve();
+      },
+    });
+    const target = refundTarget({
+      leafAmount: 5000,
+      outputScripts: [
+        p2trScriptFromPublicKey(Point.BASE.multiply(0xdeadbeefn).toBytes(true), "regtest"),
+      ],
+    });
+    const shares = await signRefundBatch(signer, [
+      { key: { type: "leaf", leafId: LEAF_A }, leafAmount: 5000, target },
+    ]);
+    expect(shares).toHaveLength(1);
+    expect(authorizationCalls).toBe(1);
+    signer.dispose();
+  });
+
+  test("signIdentity snapshots transfer-package bytes before authorization", async () => {
+    const ssp = Point.BASE.multiply(0x555777n).toBytes(true);
+    const mutablePackage: { bytes?: Uint8Array } = {};
+    let authorizationCalls = 0;
+    const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
+      sspIdentityPublicKey: ssp,
+      authorize: async () => {
+        authorizationCalls += 1;
+        mutablePackage.bytes?.fill(0);
+        await Promise.resolve();
+      },
+    });
+    const transferId = "550e8400-e29b-41d4-a716-446655440056";
+    const prepared = await signer.prepareTransfer({
+      transferId,
+      leaves: [
+        { leafId: LEAF_A, key: { type: "leaf", leafId: LEAF_A }, receiverIdentityPublicKey: ssp },
+      ],
+    });
+    const refundJob = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_A },
+      { leafAmount: 5000, receiver: ssp },
+    );
+    mutablePackage.bytes = packageBytes(prepared.operatorPackages, { cpfp: [refundJob] });
+    const signature = await signer.signIdentity({
+      kind: "transfer-package",
+      transferId,
+      package: mutablePackage.bytes,
+    });
+    expect(signature[0]).toBe(0x30);
+    expect(authorizationCalls).toBe(1);
+    signer.dispose();
+  });
+
   test("HTLC batch reaches authorize; a throwing authorize signs nothing and retry works", async () => {
     let calls = 0;
     const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
@@ -2015,7 +2288,7 @@ describe("outflow derivation", () => {
     signer.dispose();
   });
 
-  test("fails closed: SSP package mixing authorized and plain leaves rejects", async () => {
+  test("service-shaped shares never suppress a mixed SSP package swap outflow", async () => {
     const ssp = Point.BASE.multiply(0x555777n).toBytes(true);
     const outflows: SparkOutflow[] = [];
     const signer = await signerFor(derivation.cases[0]!.seed_hex, 0, 1, {
@@ -2032,28 +2305,32 @@ describe("outflow derivation", () => {
         { leafId: LEAF_B, key: { type: "leaf", leafId: LEAF_B }, receiverIdentityPublicKey: ssp },
       ],
     });
-    // LEAF_A signs an HTLC-shaped refund (unknown output script) → service-authorized.
+    // LEAF_A signs an HTLC-shaped refund (unknown output script) → lightning authorization.
     const htlcLike = p2trScriptFromPublicKey(
       Point.BASE.multiply(0xdeadbeefn).toBytes(true),
       "regtest",
     );
-    await signRefund(
+    const authorizedJob = await signRefund(
       signer,
       { type: "leaf", leafId: LEAF_A },
       { leafAmount: 7000, outputScripts: [htlcLike] },
     );
     expect(outflowAs(outflows[0]!, "lightning").leaves[0]!.amountSats).toBe(7000);
     // LEAF_B signs a plain refund paying the SSP receiver → whitelisted, no authorization.
-    await signRefund(signer, { type: "leaf", leafId: LEAF_B }, { leafAmount: 3000, receiver: ssp });
-    // Mixing one authorized and one unauthorized leaf in the same package must not skip
-    // authorization — reject instead of silently classifying as covered.
-    await expect(
-      signer.signIdentity({
-        kind: "transfer-package",
-        transferId,
-        package: packageBytes(prepared.operatorPackages),
-      }),
-    ).rejects.toThrow(SparkInputError);
+    const plainJob = await signRefund(
+      signer,
+      { type: "leaf", leafId: LEAF_B },
+      { leafAmount: 3000, receiver: ssp },
+    );
+    // One leaf's service-shaped share is irrelevant to the package: every all-SSP package signs
+    // only after a swap authorization for the aggregate input total.
+    await signer.signIdentity({
+      kind: "transfer-package",
+      transferId,
+      package: packageBytes(prepared.operatorPackages, { cpfp: [authorizedJob, plainJob] }),
+    });
+    expect(outflows).toHaveLength(2);
+    expect(outflowAs(outflows[1]!, "swap").totalSats).toBe(10_000);
     signer.dispose();
   });
 
