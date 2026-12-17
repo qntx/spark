@@ -2,19 +2,9 @@
 
 # spark
 
-A TypeScript and Rust implementation of the [Spark](https://github.com/buildonspark/spark)
-Bitcoin L2 protocol: [`@qntx/spark`](https://www.npmjs.com/package/@qntx/spark) (npm,
-`packages/spark`) with cryptographic primitives in Rust (`crates/spark-crypto`) behind a
-versioned C ABI (`crates/spark-ffi`).
+spark is a TypeScript and Rust implementation of the Spark Bitcoin L2 protocol.
 
-Status: **pre-release**. `@qntx/spark` exports the full platform-neutral client
-(`createSparkClient`), invoices, deposits, transfers, Lightning, tokens, exits and the LNURL
-server library, plus the `SparkCrypto` backend interface (`./crypto`) and signer (`./signer`).
-See the [package README](packages/spark/README.md) for the security model. The audit scope and
-code guide live in [AUDIT.md](AUDIT.md).
-
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md); contributor invariants and the local
-gate live in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md); contributor rules live in [AGENTS.md](AGENTS.md).
 
 ## License
 
