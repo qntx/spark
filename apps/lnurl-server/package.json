@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",
-    "@qntx/nostr": "0.15.4",
+    "@qntx/nostr": "0.19.2",
     "@qntx/spark": "workspace:*",
     "@qntx/spark-wasm": "workspace:*",
     "hono": "4.13.17",
