@@ -3,7 +3,7 @@
 # the app's TypeScript entrypoint directly (Node ≥24 strips types natively).
 
 # ---------- build ----------
-FROM oven/bun:1.4.4-debian AS build
+FROM oven/bun:1.4.5-debian AS build
 WORKDIR /repo
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 
