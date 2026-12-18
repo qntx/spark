@@ -56,6 +56,19 @@ updates:
       interval: "weekly"
     ignore:
       - dependency-name: "*"
+  - package-ecosystem: "docker"
+    directories:
+      - "/apps/lnurl-server"
+      - "/packages/spark-wasm/scripts"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
