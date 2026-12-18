@@ -23,7 +23,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@hono/node-server": "2.1.6",
-        "@qntx/nostr": "0.15.4",
+        "@qntx/nostr": "0.19.2",
         "@qntx/spark": "workspace:*",
         "@qntx/spark-wasm": "workspace:*",
         "hono": "4.13.17",
@@ -302,7 +302,7 @@
 
     "@qntx/lnurl-server": ["@qntx/lnurl-server@workspace:apps/lnurl-server"],
 
-    "@qntx/nostr": ["@qntx/nostr@0.15.4", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "@scure/base": "^2.4.0" }, "peerDependencies": { "ws": "^8.18.0" }, "optionalPeers": ["ws"] }, "sha512-kxWfN3HxKm7bTDn7Mzd+X80J74fbzNwUHOx8in5qMcb89/FgytR0jXllnF6eqGyO7VYG3pKSj94JnhgbkV73BQ=="],
+    "@qntx/nostr": ["@qntx/nostr@0.19.2", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "@scure/base": "^2.4.0" }, "peerDependencies": { "ws": "^8.18.0" }, "optionalPeers": ["ws"] }, "sha512-47HF44/OUSRLF/vwAr4h3rC6S5Bx9yIr+RLlpjV1CUuZlmbl4RsZHfl1Wl4ltpmN6KHDhflRDgAGh+BsYSO4Tw=="],
 
     "@qntx/oxfmt": ["@qntx/oxfmt@2.0.0", "", { "peerDependencies": { "oxfmt": ">=0.74.0 <1.0.0" }, "optionalPeers": ["oxfmt"] }, "sha512-68wFtbY19xmFd8wNAnUv1bCrQYM+eZd0sSXIWQuWo6rW/8WrKZNgE3xmuS/VdNUiyHGLX5H6IVUaVSKVThZCmQ=="],
 
