@@ -4,7 +4,7 @@
 # pins the linux/amd64 toolchain and the wrapper always runs it with
 # --platform linux/amd64 — CI and developer machines produce byte-identical
 # output.
-FROM rust:1.99.1-slim@sha256:0e1f408a769c6b272da09db934849233beafe1f7cbdff76055cd5bfc2d82a052
+FROM rust:1.100.0-slim@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67
 
 ARG BINARYEN_VERSION=132
 ARG BINARYEN_SHA256=195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572
