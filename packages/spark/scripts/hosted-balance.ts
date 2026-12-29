@@ -12,7 +12,15 @@ import { hostedSeed, hostedWallet } from "../tests/support/hosted.ts";
 const MIN_BALANCE_SATS = 100_000;
 
 const wallet = await hostedWallet(hostedSeed(), 0);
-await wallet.client.transfers.claimPending();
+const claimed = await wallet.client.transfers.claimPending();
+for (const failure of claimed.failures) {
+  const message = failure.error instanceof Error ? failure.error.message : String(failure.error);
+  console.error(`claim pending transfer ${failure.transferId} failed: ${message}`);
+}
+const pending = await wallet.client.transfers.pending();
+for (const transfer of pending) {
+  console.error(`pending transfer ${transfer.id}: ${transfer.status} ${transfer.type}`);
+}
 const balance = await wallet.client.balance();
 const address = encodeSparkAddress({
   network: "regtest",

@@ -899,19 +899,42 @@ describe("transfers.claim", () => {
     receiver.dispose();
   });
 
-  test("rejects a leaf whose cipher does not decrypt to the leaf signing key", async () => {
+  test("submits a claim when the reported owner key is stale", async () => {
     const receiver = await testSigner();
     const pending = await pendingTransfer({
       receiverSigner: receiver,
       receivedSecret: new Uint8Array(32).fill(88),
       leafOwnerKey: secp256k1.getPublicKey(new Uint8Array(32).fill(99), true),
     });
+    const served: TreeNode[] = [];
+    let claimReq: ClaimTransferRequest | undefined;
     const client = makeClient(receiver, {
       query_transfers_by_id: () => create(QueryTransfersResponseSchema, { transfers: [pending] }),
+      query_nodes: nodesQuery(() => served),
+      get_signing_commitments: () =>
+        create(GetSigningCommitmentsResponseSchema, {
+          signingCommitments: commitmentGroup(3),
+        }),
+      claim_transfer: async (req) => {
+        claimReq = req;
+        const leaves = await claimedLeaves(receiver, [required(pending.leaves[0], "pending leaf")]);
+        served.push(...leaves.map((leaf) => required(leaf.leaf, "leaf")));
+        return create(ClaimTransferResponseSchema, {
+          transfer: create(TransferSchema, {
+            id: req.transferId,
+            status: TransferStatus.COMPLETED,
+            type: TransferType.TRANSFER,
+            network: Network.REGTEST,
+            leaves,
+          }),
+        });
+      },
     });
-    await expect(client.transfers.claim(pending.id)).rejects.toThrow(
-      "secret_cipher does not decrypt",
-    );
+
+    const claimed = await client.transfers.claim(pending.id);
+
+    expect(claimed[0]?.id).toBe(LEAF_ID);
+    expect(required(claimReq, "claim_transfer request").transferId).toBe(pending.id);
     receiver.dispose();
   });
 
