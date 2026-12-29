@@ -22,7 +22,6 @@ const UTXO_POLLS = 30;
 const UTXO_POLL_DELAY_MS = 15_000;
 const CLAIM_POLLS = 40;
 const CLAIM_POLL_DELAY_MS = 15_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 const sats = (amount: bigint | undefined): number => {
   if (amount === undefined) {
@@ -88,7 +87,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest static 
     ctx.skip(
       balanceA0 < EXIT_AMOUNT_SATS,
       `hosted account 0 holds ${balanceA0} sats (< ${EXIT_AMOUNT_SATS}) — ` +
-        `fund ${FUNDED_ADDRESS} via the web faucet`,
+        `fund ${walletA.address} via the web faucet`,
     );
 
     const staticAddress = await clientA.deposits.staticAddress();

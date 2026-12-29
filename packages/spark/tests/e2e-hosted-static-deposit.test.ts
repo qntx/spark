@@ -7,7 +7,6 @@ import { esploraRawTx, hostedSeed, hostedWallet } from "./support/hosted.ts";
 const UTXO_POLLS = 20;
 const UTXO_POLL_DELAY_MS = 30_000;
 const EXIT_AMOUNT_SATS = 4000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 function describeUtxo(utxo: StaticDepositUtxo): string {
   return `${utxo.txid.slice(0, 8)}:${utxo.vout}`;
@@ -92,7 +91,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest static 
     console.log("A balance:", balanceA0);
     ctx.skip(
       balanceA0 < EXIT_AMOUNT_SATS,
-      `hosted account 0 holds ${balanceA0} sats — fund ${FUNDED_ADDRESS} via the web faucet`,
+      `hosted account 0 holds ${balanceA0} sats — fund ${walletA.address} via the web faucet`,
     );
 
     const exit = await clientA.withdrawals.cooperativeExit({
