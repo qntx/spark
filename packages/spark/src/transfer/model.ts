@@ -24,7 +24,6 @@ export type SparkTransferLeaf = {
     | undefined;
   /** Receiver-edge id that owns this leaf on multi-receiver transfers ("" when unset). */
   readonly transferReceiverId: string;
-  readonly pendingKeyTweakPublicKey: Uint8Array;
   /** Receiver-side refund txs captured at send time; they are the leaf's current refund state. */
   readonly intermediateRefundTx: Uint8Array;
   readonly intermediateDirectRefundTx: Uint8Array;
@@ -99,7 +98,6 @@ function mapTransferLeaf(leaf: TransferLeaf): SparkTransferLeaf | undefined {
           ? { case: "typedSignature", value: leaf.sig.value }
           : undefined,
     transferReceiverId: leaf.transferReceiverId,
-    pendingKeyTweakPublicKey: leaf.pendingKeyTweakPublicKey,
     intermediateRefundTx: leaf.intermediateRefundTx,
     intermediateDirectRefundTx: leaf.intermediateDirectRefundTx,
     intermediateDirectFromCpfpRefundTx: leaf.intermediateDirectFromCpfpRefundTx,

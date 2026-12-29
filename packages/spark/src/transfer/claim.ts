@@ -3,7 +3,6 @@ import type { CallOptions, Client } from "@connectrpc/connect";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { equalBytes } from "@noble/curves/utils.js";
 
-import { assertCompressedKey } from "../core/assert.ts";
 import { createCurrentTimelockRefundTxs } from "../core/bitcoin/index.ts";
 import { sendLeafSigningDigest } from "../core/hashing/statements.ts";
 import type { SparkNetwork } from "../core/network.ts";
@@ -13,7 +12,7 @@ import { ClaimPackageSchema, HashVariant } from "../proto/gen/spark_pb.ts";
 import type { ClaimTransferResponse, SparkService, TransferLeaf } from "../proto/gen/spark_pb.ts";
 import { malformedLeafTx, mapTreeNode, ownsLeaf } from "../tree/index.ts";
 import type { SparkLeaf } from "../tree/index.ts";
-import { batchedPublicKeys, batchedReceivedPublicKeys } from "../tree/signing.ts";
+import { batchedPublicKeys } from "../tree/signing.ts";
 import { CLAIMABLE_TRANSFER_STATUSES, TRANSIENT_TRANSFER_STATUSES, mapTransfer } from "./model.ts";
 import type { SparkTransfer, SparkTransferLeaf, TransferCoordinator } from "./model.ts";
 import { queryTransfersByIds } from "./query.ts";
@@ -127,9 +126,9 @@ async function recoverCompletedClaim(options: {
 
 /**
  * `claim_transfer` — receiver claim. Verifies the sender's per-leaf signature over
- * `sendLeafSigningDigest` and that each `secret_cipher` decrypts (inside the signer) to the key
- * whose public key the leaf was tweaked to, re-signs the refund transactions at their current
- * timelock with the derived `LEAF{leafId}` keys, then submits the `ClaimPackage`.
+ * `sendLeafSigningDigest`, re-signs the refund transactions at their current timelock with the
+ * derived `LEAF{leafId}` keys, then submits the `ClaimPackage`. The operators validate the
+ * key-tweak/refund binding against their authoritative leaf state before committing it.
  *
  * The new refunds are rebuilt locally from the sequence the SO reports in each leaf's
  * `intermediateRefundTx` — a coordinator reporting a wrong sequence only produces a refund the SO
@@ -183,45 +182,6 @@ export async function claimTransfer(
     }
   }
 
-  const newLeafKeys = await batchedPublicKeys(
-    signer,
-    claimLeaves.map((leaf) => ({ type: "leaf", leafId: leaf.leaf.id })),
-  );
-  const receivedKeys = await batchedReceivedPublicKeys(
-    signer,
-    claimLeaves.map((leaf) => leaf.secretCipher),
-  );
-  for (const [i, leaf] of claimLeaves.entries()) {
-    const received = receivedKeys[i];
-    const newLeafKey = newLeafKeys[i];
-    if (received === undefined || newLeafKey === undefined) {
-      throw new SparkError("claimTransfer: signer returned fewer public keys than requested");
-    }
-    let matches = equalBytes(received, leaf.leaf.ownerSigningPublicKey);
-    if (!matches && leaf.pendingKeyTweakPublicKey.length > 0) {
-      assertCompressedKey(
-        leaf.leaf.ownerSigningPublicKey,
-        `transfer leaf ${leaf.leaf.id} owner signing public key`,
-      );
-      assertCompressedKey(
-        leaf.pendingKeyTweakPublicKey,
-        `transfer leaf ${leaf.leaf.id} pending key tweak public key`,
-      );
-      const preTweakOwner = secp256k1.Point.fromBytes(leaf.leaf.ownerSigningPublicKey)
-        .subtract(secp256k1.Point.fromBytes(leaf.pendingKeyTweakPublicKey))
-        .toBytes(true);
-      matches = equalBytes(received, preTweakOwner);
-    }
-    // A resumed claim can already carry the receiver-applied LEAF{id} owner key while the cipher
-    // still seals the pre-claim received key. The operators treat that state as idempotent.
-    matches ||= equalBytes(leaf.leaf.ownerSigningPublicKey, newLeafKey);
-    if (!matches) {
-      throw new SparkInputError(
-        `claimTransfer: secret_cipher does not decrypt to the signing key of leaf ${leaf.leaf.id}`,
-      );
-    }
-  }
-
   const prepared = await signer.prepareClaim({
     transferId: transfer.id,
     leaves: claimLeaves.map((leaf) => ({
@@ -238,6 +198,10 @@ export async function claimTransfer(
     options.call,
   );
 
+  const newLeafKeys = await batchedPublicKeys(
+    signer,
+    claimLeaves.map((leaf) => ({ type: "leaf", leafId: leaf.leaf.id })),
+  );
   const newLeafKeyById = new Map<string, Uint8Array>();
   for (const [i, leaf] of claimLeaves.entries()) {
     const key = newLeafKeys[i];
