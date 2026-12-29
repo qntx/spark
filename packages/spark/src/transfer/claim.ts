@@ -3,6 +3,7 @@ import type { CallOptions, Client } from "@connectrpc/connect";
 import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
 import { equalBytes } from "@noble/curves/utils.js";
 
+import { assertCompressedKey } from "../core/assert.ts";
 import { createCurrentTimelockRefundTxs } from "../core/bitcoin/index.ts";
 import { sendLeafSigningDigest } from "../core/hashing/statements.ts";
 import type { SparkNetwork } from "../core/network.ts";
@@ -191,7 +192,22 @@ export async function claimTransfer(
     if (received === undefined) {
       throw new SparkError("claimTransfer: signer returned fewer public keys than requested");
     }
-    if (!equalBytes(received, leaf.leaf.ownerSigningPublicKey)) {
+    let matches = equalBytes(received, leaf.leaf.ownerSigningPublicKey);
+    if (!matches && leaf.pendingKeyTweakPublicKey.length > 0) {
+      assertCompressedKey(
+        leaf.leaf.ownerSigningPublicKey,
+        `transfer leaf ${leaf.leaf.id} owner signing public key`,
+      );
+      assertCompressedKey(
+        leaf.pendingKeyTweakPublicKey,
+        `transfer leaf ${leaf.leaf.id} pending key tweak public key`,
+      );
+      const preTweakOwner = secp256k1.Point.fromBytes(leaf.leaf.ownerSigningPublicKey)
+        .subtract(secp256k1.Point.fromBytes(leaf.pendingKeyTweakPublicKey))
+        .toBytes(true);
+      matches = equalBytes(received, preTweakOwner);
+    }
+    if (!matches) {
       throw new SparkInputError(
         `claimTransfer: secret_cipher does not decrypt to the signing key of leaf ${leaf.leaf.id}`,
       );

@@ -602,6 +602,7 @@ describe("transfers.claim", () => {
     receivedSecret: Uint8Array;
     leafId?: string;
     leafOwnerKey?: Uint8Array;
+    pendingKeyTweakPublicKey?: Uint8Array;
     corruptSig?: boolean;
     typedSig?: boolean;
     schnorrSig?: boolean;
@@ -688,6 +689,9 @@ describe("transfers.claim", () => {
       secretCipher,
       sig,
       intermediateRefundTx,
+      ...(options.pendingKeyTweakPublicKey === undefined
+        ? {}
+        : { pendingKeyTweakPublicKey: options.pendingKeyTweakPublicKey }),
       ...(options.transferReceiverId === undefined
         ? {}
         : { transferReceiverId: options.transferReceiverId }),
@@ -699,6 +703,7 @@ describe("transfers.claim", () => {
     receiverSigner: SparkSigner;
     receivedSecret: Uint8Array;
     leafOwnerKey?: Uint8Array;
+    pendingKeyTweakPublicKey?: Uint8Array;
     corruptSig?: boolean;
     typedSig?: boolean;
     schnorrSig?: boolean;
@@ -718,6 +723,9 @@ describe("transfers.claim", () => {
       ...(options.leafId === undefined ? {} : { leafId: options.leafId }),
       ...(options.transferId === undefined ? {} : { transferId: options.transferId }),
       ...(options.leafOwnerKey === undefined ? {} : { leafOwnerKey: options.leafOwnerKey }),
+      ...(options.pendingKeyTweakPublicKey === undefined
+        ? {}
+        : { pendingKeyTweakPublicKey: options.pendingKeyTweakPublicKey }),
       ...(options.corruptSig === undefined ? {} : { corruptSig: options.corruptSig }),
       ...(options.typedSig === undefined ? {} : { typedSig: options.typedSig }),
       ...(options.schnorrSig === undefined ? {} : { schnorrSig: options.schnorrSig }),
@@ -880,6 +888,47 @@ describe("transfers.claim", () => {
     const claimed = await client.transfers.claim(pending.id);
     expect(claimed[0]?.id).toBe(LEAF_ID);
     await expect(store.exitChains()).resolves.toHaveLength(0);
+    receiver.dispose();
+  });
+
+  test("claims a leaf whose owner key is still pre-tweak", async () => {
+    const receiver = await testSigner();
+    const receivedSecret = new Uint8Array(32).fill(88);
+    const tweakSecret = new Uint8Array(32).fill(7);
+    const { Fn } = secp256k1.Point;
+    const ownerSecret = Fn.toBytes(Fn.add(Fn.fromBytes(receivedSecret), Fn.fromBytes(tweakSecret)));
+    const pending = await pendingTransfer({
+      receiverSigner: receiver,
+      receivedSecret,
+      leafOwnerKey: secp256k1.getPublicKey(ownerSecret, true),
+      pendingKeyTweakPublicKey: secp256k1.getPublicKey(tweakSecret, true),
+    });
+    const served: TreeNode[] = [];
+    const client = makeClient(receiver, {
+      query_transfers_by_id: () => create(QueryTransfersResponseSchema, { transfers: [pending] }),
+      query_nodes: nodesQuery(() => served),
+      get_signing_commitments: () =>
+        create(GetSigningCommitmentsResponseSchema, {
+          signingCommitments: commitmentGroup(3),
+        }),
+      claim_transfer: async (req) => {
+        const leaves = await claimedLeaves(receiver, [required(pending.leaves[0], "pending leaf")]);
+        served.push(...leaves.map((leaf) => required(leaf.leaf, "leaf")));
+        return create(ClaimTransferResponseSchema, {
+          transfer: create(TransferSchema, {
+            id: req.transferId,
+            status: TransferStatus.COMPLETED,
+            type: TransferType.TRANSFER,
+            network: Network.REGTEST,
+            leaves,
+          }),
+        });
+      },
+    });
+
+    const claimed = await client.transfers.claim(pending.id);
+
+    expect(claimed[0]?.id).toBe(LEAF_ID);
     receiver.dispose();
   });
 
