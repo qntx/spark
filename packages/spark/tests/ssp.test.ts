@@ -481,12 +481,7 @@ test("graphql error messages are sanitized", async () => {
     graphqlError: { message: `oops\nforged\u0007 ${"y".repeat(300)}` },
   });
   const client = createSspClient({ ...SSP_OPTS, signer: SIGNER, fetch: fetchImpl });
-  const thrown = await client.swapFeeEstimate(1).then(
-    () => {
-      throw new Error("expected rejection");
-    },
-    (error: unknown) => error,
-  );
+  const thrown = await client.swapFeeEstimate(1).catch((error: unknown) => error);
   const { message } = thrown as Error;
   expect(message).toContain("oopsforged");
   expect(message).not.toContain("\n");
@@ -556,10 +551,9 @@ test("requestSwap maps terminal failure statuses to swap_failed", async () => {
     failed.map(async (status) => {
       const { fetchImpl } = fakeSsp({ swap: { status } });
       const client = createSspClient({ ...SSP_OPTS, signer: SIGNER, fetch: fetchImpl });
-      return client.requestSwap(SWAP_INPUT).then(
-        () => "resolved",
-        (error: unknown) => (error as { code?: string }).code,
-      );
+      return client
+        .requestSwap(SWAP_INPUT)
+        .catch((error: unknown) => (error as { code?: string }).code);
     }),
   );
   expect(results).toStrictEqual(failed.map(() => "swap_failed"));
@@ -591,10 +585,9 @@ test("requestSwap accepts a decimal-string fee but rejects non-decimal forms", a
     ["0x10", " 5 ", "1e3"].map(async (feeValue) => {
       const { fetchImpl } = fakeSsp({ swap: { feeValue } });
       const client = createSspClient({ ...SSP_OPTS, signer: SIGNER, fetch: fetchImpl });
-      return client.requestSwap(SWAP_INPUT).then(
-        () => "resolved",
-        (error: unknown) => (error as { code?: string }).code,
-      );
+      return client
+        .requestSwap(SWAP_INPUT)
+        .catch((error: unknown) => (error as { code?: string }).code);
     }),
   );
   expect(results).toStrictEqual([
@@ -902,10 +895,7 @@ test("requestCoopExit rejects empty leaves and malformed transaction fields", as
           withdrawAll: true,
           userOutboundTransferExternalId: "0199aaaa-bbbb-7ccc-8ddd-ffffffffffff",
         })
-        .then(
-          () => "resolved",
-          (error: unknown) => (error as { code?: string }).code,
-        );
+        .catch((error: unknown) => (error as { code?: string }).code);
     }),
   );
   expect(cases).toStrictEqual([

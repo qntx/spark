@@ -405,6 +405,7 @@ function fakeSsp(handlers: {
 type Setup = {
   deps: Parameters<typeof cooperativeExit>[0];
   calls: CapturedCall[];
+  quotes: Array<{ leafIds: string[]; address: string }>;
   exitRequests: SspCoopExitRequest[];
   completions: Array<{ coopExitRequestId: string; userOutboundTransferExternalId: string }>;
   statusReads: string[];
@@ -484,7 +485,7 @@ async function exitDeps(overrides: {
           ? {}
           : { transfers: [overrides.recoveredTransfer] }),
   });
-  const { ssp, exitRequests, completions, statusReads } = fakeSsp({
+  const { ssp, quotes, exitRequests, completions, statusReads } = fakeSsp({
     coopExitFeeQuote: () => ({ fees: overrides.fees ?? { fast: 100, medium: 50, slow: 10 } }),
     requestCoopExit: () => ({
       ...(overrides.requestStatus === undefined ? {} : { status: overrides.requestStatus }),
@@ -542,6 +543,7 @@ async function exitDeps(overrides: {
   return {
     deps,
     calls,
+    quotes,
     exitRequests,
     completions,
     statusReads,
@@ -671,7 +673,7 @@ describe("cooperativeExit", () => {
     expect(input["exitTxid"]).toStrictEqual(txIdBytes(payoutTx));
     expect(input["connectorTx"]).toStrictEqual(connectorTx);
     const expiryDelta = Number(transfer["expiryTime"].seconds) * 1000 - NOW_MS;
-    expect(expiryDelta).toBe(COOP_EXIT_TRANSFER_EXPIRY_MS["regtest"]);
+    expect(expiryDelta).toBe(COOP_EXIT_TRANSFER_EXPIRY_MS.regtest);
 
     // Every refund job: two inputs (leaf prevout + connector outpoint i) committed by the sighash.
     const jobs = required(frostJobs[0], "frost jobs");
@@ -726,8 +728,7 @@ describe("cooperativeExit", () => {
   });
 
   test("rejects before the ssp: bad address, bad fee cap, bad amount, no leaves", async () => {
-    const { ssp, quotes, exitRequests } = fakeSsp({});
-    const { deps } = await exitDeps({ leaves: [] });
+    const { deps, quotes, exitRequests } = await exitDeps({ leaves: [] });
     const base = { address: WITHDRAW_ADDRESS, speed: "SLOW" as const, maxFeeSats: 1000 };
     // A well-formed mainnet address is still wrong on regtest.
     const mainnetAddress = p2trAddressFromPublicKey(WITHDRAW_KEY, "mainnet");
@@ -746,7 +747,6 @@ describe("cooperativeExit", () => {
     await expect(cooperativeExit(deps, base)).rejects.toThrow("no leaves");
     expect(quotes).toStrictEqual([]);
     expect(exitRequests).toStrictEqual([]);
-    void ssp;
   });
 
   test("enforces maxFeeSats and a positive payout against the speed's quoted fee", async () => {

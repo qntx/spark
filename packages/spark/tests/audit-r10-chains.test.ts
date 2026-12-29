@@ -78,12 +78,7 @@ describe("N-01/L-05: reported transfer leaf lists never delete unrelated chains"
     // caller must not retry the id.
     const mismatch = await client.transfers
       .send({ receiver: RECEIVER, amountSats: 1000, transferId: TRANSFER_ID })
-      .then(
-        () => {
-          throw new Error("send unexpectedly resolved");
-        },
-        (error: unknown) => error,
-      );
+      .catch((error: unknown) => error);
     expect(mismatch).toBeInstanceOf(SparkError);
     expect(mismatch).not.toBeInstanceOf(SparkRequestError);
     expect(String(mismatch)).toContain("differs across operators");

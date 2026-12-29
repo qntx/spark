@@ -181,7 +181,7 @@ describe("registerLightningAddress", () => {
   test("surfaces a non-2xx as http_<status> with sanitized server text", async () => {
     const { signer } = signingStub();
     const { fetch } = fakeFetch({ status: 409, body: '"name already taken\nForged"' });
-    const error = await registerLightningAddress({
+    const error = (await registerLightningAddress({
       fetch,
       serverUrl: "https://lnserver.example.com",
       domain: "example.com",
@@ -189,12 +189,7 @@ describe("registerLightningAddress", () => {
       description: "d",
       signer,
       now: () => NOW_MS,
-    }).then(
-      () => {
-        throw new Error("should have thrown");
-      },
-      (error: unknown) => error as SparkRequestError,
-    );
+    }).catch((error: unknown) => error as SparkRequestError)) as SparkRequestError;
     expect(error).toBeInstanceOf(SparkRequestError);
     expect(error.code).toBe("http_409");
     expect(error.message).toContain("name already taken");

@@ -90,10 +90,7 @@ test("lnurlGetJson aborts a hung request at the timeout", async () => {
         reject(new DOMException("The operation was aborted.", "AbortError")),
       );
     });
-  const pending = lnurlGetJson("https://service.com/x", fetch).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  const pending = lnurlGetJson("https://service.com/x", fetch).catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(LNURL_REQUEST_TIMEOUT_MS);
   const failure = await pending;
   vi.useRealTimers();
@@ -575,12 +572,7 @@ test("strips control characters and truncates server error reasons", async () =>
     fetch,
     network: "mainnet",
     amountMsat: 5000,
-  }).then(
-    () => {
-      throw new Error("expected rejection");
-    },
-    (error: unknown) => error,
-  );
+  }).catch((error: unknown) => error);
   const { message } = thrown as Error;
   expect(message).not.toContain("\n");
   expect(message).not.toContain("\u0007");
