@@ -7,7 +7,7 @@
 // runs this before and after the hosted suite; locally it works the same way
 // (seed from SPARK_HOSTED_SEED or the gitignored .env.hosted).
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { equalBytes } from "@noble/curves/utils.js";
+import { bytesToHex, equalBytes } from "@noble/curves/utils.js";
 
 import { encodeSparkAddress } from "../src/core/address.ts";
 import { hostedSeed, hostedWallet } from "../tests/support/hosted.ts";
@@ -21,6 +21,9 @@ for (const failure of claimed.failures) {
   console.error(`claim pending transfer ${failure.transferId} failed: ${message}`);
 }
 const point = (key: Uint8Array) => secp256k1.Point.fromBytes(key);
+const hex = bytesToHex;
+const identity = await wallet.signer.identityPublicKey();
+console.error(`account identity ${hex(identity)}`);
 const yn = (value: boolean) => (value ? "y" : "n");
 
 const pending = await wallet.client.transfers.pending();
@@ -41,7 +44,8 @@ const diagnostics = pending.flatMap((transfer) => {
       const plusTweak =
         tweak.length === 0 ? undefined : point(owner).add(point(tweak)).toBytes(true);
       console.error(
-        `pending leaf ${leaf.leaf.id}: tweakLen=${tweak.length} ` +
+        `pending leaf ${leaf.leaf.id}: owner=${hex(owner)} received=${hex(received)} ` +
+          `leaf=${hex(leafKey)} ownerIdentity=${hex(leaf.leaf.ownerIdentityPublicKey)} tweakLen=${tweak.length} ` +
           `received=owner:${yn(equalBytes(received, owner))} ` +
           `received=owner-tweak:${yn(minusTweak !== undefined && equalBytes(received, minusTweak))} ` +
           `received=owner+tweak:${yn(plusTweak !== undefined && equalBytes(received, plusTweak))} ` +
