@@ -1,6 +1,6 @@
 # Pinned hermetic builder for the committed spark.wasm artifact. LLVM's wasm32
 # codegen depends on the compiler host (x86_64-linux and aarch64-darwin rustc
-# 1.99.1 produce different modules from identical sources), so the image digest
+# 1.100.0 produce different modules from identical sources), so the image digest
 # pins the linux/amd64 toolchain and the wrapper always runs it with
 # --platform linux/amd64 — CI and developer machines produce byte-identical
 # output.

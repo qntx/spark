@@ -103,8 +103,7 @@ fn sign_request(case: &Value) -> messages::FrostSignRequest {
                 .collect(),
             adaptor_public_key: case["adaptor_public_key"]
                 .as_str()
-                .map(|s| hex::decode(s).unwrap())
-                .unwrap_or_default(),
+                .map_or_default(|s| hex::decode(s).unwrap()),
         }],
     }
 }
@@ -134,8 +133,7 @@ fn aggregate_request(case: &Value) -> messages::FrostAggregateRequest {
                 .collect(),
             adaptor_public_key: case["adaptor_public_key"]
                 .as_str()
-                .map(|s| hex::decode(s).unwrap())
-                .unwrap_or_default(),
+                .map_or_default(|s| hex::decode(s).unwrap()),
         }],
     }
 }
