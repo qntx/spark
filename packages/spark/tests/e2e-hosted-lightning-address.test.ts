@@ -24,7 +24,6 @@ import { claimPendingUntil, required } from "./support/local.ts";
 
 const CLAIM_DEADLINE_MS = 180_000;
 const SETTLE_DEADLINE_MS = 180_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 /** Polls `server.settlePending` until an invoice settles or the deadline passes. */
 async function settleUntil(
@@ -64,7 +63,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")(
       const balanceF0 = await funder.client.balance();
       ctx.skip(
         balanceF0 < 20_000,
-        `hosted account 0 holds ${balanceF0} sats (< 20000) — fund ${FUNDED_ADDRESS} via the web faucet`,
+        `hosted account 0 holds ${balanceF0} sats (< 20000) — fund ${funder.address} via the web faucet`,
       );
       const balanceR0 = await registrant.client.balance();
       const balanceP0 = await payer.client.balance();

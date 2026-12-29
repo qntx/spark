@@ -74,7 +74,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: cargo test --release --test differential -- --ignored differential
@@ -108,7 +108,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Version pinned in crates/spark-ffi/cbindgen.toml.
       - run: cargo install cbindgen --locked --version 0.29.4
@@ -117,7 +117,7 @@ jobs:
 
   # spark.wasm and its SRI integrity hash are committed artifacts: rebuild and
   # diff so the checked-in bytes always come from the pinned toolchain. wasm32
-  # codegen is host-dependent (x86_64-linux and aarch64-darwin rustc 1.99.1
+  # codegen is host-dependent (x86_64-linux and aarch64-darwin rustc 1.100.0
   # emit different modules from identical sources), so build:wasm always runs
   # the pinned linux/amd64 image from packages/spark-wasm/scripts/Dockerfile —
   # on this runner and on developer machines alike (see SIZES.md).
@@ -154,6 +154,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: bun run test:ffi-host

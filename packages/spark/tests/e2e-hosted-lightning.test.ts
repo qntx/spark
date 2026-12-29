@@ -1,9 +1,7 @@
-import { equalBytes } from "@noble/curves/utils.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { describe, expect, test } from "vite-plus/test";
 
 import type { SparkClient } from "../src/client/index.ts";
-import { decodeSparkAddress } from "../src/core/address.ts";
 import { decodeBolt11 } from "../src/core/bolt11.ts";
 import { sparkNetworkConfig } from "../src/core/network.ts";
 import { lightningSendHtlcScript } from "../src/signer/index.ts";
@@ -12,7 +10,6 @@ import { claimPendingUntil } from "./support/local.ts";
 
 const CLAIM_DEADLINE_MS = 180_000;
 const SEND_DEADLINE_MS = 180_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 /** First incoming transfer id from the client's event stream; rejects if the stream ends. */
 async function nextIncomingTransferId(client: SparkClient): Promise<string> {
@@ -33,9 +30,6 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest lightni
     const { client: clientB } = walletB;
 
     const identityA = await clientA.identityPublicKey();
-    const funded = decodeSparkAddress(FUNDED_ADDRESS);
-    expect(equalBytes(funded.identityPublicKey, identityA)).toBe(true);
-
     await clientA.transfers.claimPending();
     await clientB.transfers.claimPending();
     const balanceA0 = await clientA.balance();

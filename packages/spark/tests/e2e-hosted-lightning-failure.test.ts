@@ -12,7 +12,6 @@ const MAX_FEE_SATS = 50;
 const POLL_MS = 15_000;
 const RETURN_DEADLINE_MS = 12 * 60_000;
 const SETTLE_MARGIN_MS = 5 * 60_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 type SeenStatus = { ms: number; status: string; outcome: string };
 
@@ -124,7 +123,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest lightni
     console.log("A balance:", balanceA0);
     ctx.skip(
       balanceA0 < INVOICE_SATS + MAX_FEE_SATS,
-      `hosted account 0 holds ${balanceA0} sats — fund ${FUNDED_ADDRESS} via the web faucet`,
+      `hosted account 0 holds ${balanceA0} sats — fund ${walletA.address} via the web faucet`,
     );
 
     // Valid signature, but the node key and payment hash are random — no route exists.

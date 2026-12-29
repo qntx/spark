@@ -1,7 +1,5 @@
-import { equalBytes } from "@noble/curves/utils.js";
 import { describe, expect, test } from "vite-plus/test";
 
-import { decodeSparkAddress } from "../src/core/address.ts";
 import { selectLeaves } from "../src/tree/index.ts";
 import type { SparkLeaf } from "../src/tree/index.ts";
 import { required } from "./support/fakes.ts";
@@ -10,7 +8,6 @@ import { hostedSeed, hostedWallet } from "./support/hosted.ts";
 import { claimPendingUntil } from "./support/local.ts";
 
 const CLAIM_DEADLINE_MS = 180_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 const denominations = (leaves: ReadonlyArray<SparkLeaf>): number[] =>
   leaves.map((leaf) => leaf.valueSats);
@@ -158,9 +155,6 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest leaves 
 
     const identityA = await clientA.identityPublicKey();
     const identityB = await clientB.identityPublicKey();
-    const funded = decodeSparkAddress(FUNDED_ADDRESS);
-    expect(equalBytes(funded.identityPublicKey, identityA)).toBe(true);
-
     // Faucet funds arrive as incoming transfers; claim them before reading the balance.
     await clientA.transfers.claimPending();
     const balanceA0 = await clientA.balance();

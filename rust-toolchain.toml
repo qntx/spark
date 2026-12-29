@@ -3,6 +3,6 @@
 # spark.wasm artifact must rebuild byte-identically, and codegen can change between
 # patch releases. Bumping this requires updating rust-version under
 # [workspace.package] in Cargo.toml and regenerating spark.wasm.
-channel    = "1.99.1"
+channel    = "1.100.0"
 components = ["rustfmt", "clippy"]
 profile    = "minimal"

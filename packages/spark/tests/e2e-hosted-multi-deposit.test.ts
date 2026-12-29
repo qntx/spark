@@ -11,7 +11,6 @@ const STATUS_POLLS = 40;
 const STATUS_POLL_DELAY_MS = 15_000;
 const CLAIM_POLLS = 40;
 const CLAIM_POLL_DELAY_MS = 15_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 const sleep = async (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -76,7 +75,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")(
       ctx.skip(
         balanceA0 < 2 * EXIT_AMOUNT_SATS,
         `hosted account 0 holds ${balanceA0} sats (< ${2 * EXIT_AMOUNT_SATS}) — ` +
-          `fund ${FUNDED_ADDRESS} via the web faucet`,
+          `fund ${walletA.address} via the web faucet`,
       );
 
       const depositAddress = await clientA.deposits.newAddress();
