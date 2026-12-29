@@ -932,6 +932,45 @@ describe("transfers.claim", () => {
     receiver.dispose();
   });
 
+  test("claims a leaf already tweaked to the receiver leaf key", async () => {
+    const receiver = await testSigner();
+    const [leafKey] = await receiver.publicKeys([{ type: "leaf", leafId: LEAF_ID }]);
+    const newLeafKey = required(leafKey, "new leaf key");
+    const pending = await pendingTransfer({
+      receiverSigner: receiver,
+      receivedSecret: new Uint8Array(32).fill(88),
+      leafOwnerKey: newLeafKey,
+      status: TransferStatus.RECEIVER_KEY_TWEAK_APPLIED,
+    });
+    const served: TreeNode[] = [];
+    const client = makeClient(receiver, {
+      query_transfers_by_id: () => create(QueryTransfersResponseSchema, { transfers: [pending] }),
+      query_nodes: nodesQuery(() => served),
+      get_signing_commitments: () =>
+        create(GetSigningCommitmentsResponseSchema, {
+          signingCommitments: commitmentGroup(3),
+        }),
+      claim_transfer: async (req) => {
+        const leaves = await claimedLeaves(receiver, [required(pending.leaves[0], "pending leaf")]);
+        served.push(...leaves.map((leaf) => required(leaf.leaf, "leaf")));
+        return create(ClaimTransferResponseSchema, {
+          transfer: create(TransferSchema, {
+            id: req.transferId,
+            status: TransferStatus.COMPLETED,
+            type: TransferType.TRANSFER,
+            network: Network.REGTEST,
+            leaves,
+          }),
+        });
+      },
+    });
+
+    const claimed = await client.transfers.claim(pending.id);
+
+    expect(claimed[0]?.id).toBe(LEAF_ID);
+    receiver.dispose();
+  });
+
   test("rejects a transfer whose sender signature is invalid", async () => {
     const receiver = await testSigner();
     const pending = await pendingTransfer({

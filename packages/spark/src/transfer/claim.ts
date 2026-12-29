@@ -183,13 +183,18 @@ export async function claimTransfer(
     }
   }
 
+  const newLeafKeys = await batchedPublicKeys(
+    signer,
+    claimLeaves.map((leaf) => ({ type: "leaf", leafId: leaf.leaf.id })),
+  );
   const receivedKeys = await batchedReceivedPublicKeys(
     signer,
     claimLeaves.map((leaf) => leaf.secretCipher),
   );
   for (const [i, leaf] of claimLeaves.entries()) {
     const received = receivedKeys[i];
-    if (received === undefined) {
+    const newLeafKey = newLeafKeys[i];
+    if (received === undefined || newLeafKey === undefined) {
       throw new SparkError("claimTransfer: signer returned fewer public keys than requested");
     }
     let matches = equalBytes(received, leaf.leaf.ownerSigningPublicKey);
@@ -207,6 +212,9 @@ export async function claimTransfer(
         .toBytes(true);
       matches = equalBytes(received, preTweakOwner);
     }
+    // A resumed claim can already carry the receiver-applied LEAF{id} owner key while the cipher
+    // still seals the pre-claim received key. The operators treat that state as idempotent.
+    matches ||= equalBytes(leaf.leaf.ownerSigningPublicKey, newLeafKey);
     if (!matches) {
       throw new SparkInputError(
         `claimTransfer: secret_cipher does not decrypt to the signing key of leaf ${leaf.leaf.id}`,
@@ -230,10 +238,6 @@ export async function claimTransfer(
     options.call,
   );
 
-  const newLeafKeys = await batchedPublicKeys(
-    signer,
-    claimLeaves.map((leaf) => ({ type: "leaf", leafId: leaf.leaf.id })),
-  );
   const newLeafKeyById = new Map<string, Uint8Array>();
   for (const [i, leaf] of claimLeaves.entries()) {
     const key = newLeafKeys[i];
