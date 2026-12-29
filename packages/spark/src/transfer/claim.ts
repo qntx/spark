@@ -12,7 +12,7 @@ import { ClaimPackageSchema, HashVariant } from "../proto/gen/spark_pb.ts";
 import type { ClaimTransferResponse, SparkService, TransferLeaf } from "../proto/gen/spark_pb.ts";
 import { malformedLeafTx, mapTreeNode, ownsLeaf } from "../tree/index.ts";
 import type { SparkLeaf } from "../tree/index.ts";
-import { batchedPublicKeys, batchedReceivedPublicKeys } from "../tree/signing.ts";
+import { batchedPublicKeys } from "../tree/signing.ts";
 import { CLAIMABLE_TRANSFER_STATUSES, TRANSIENT_TRANSFER_STATUSES, mapTransfer } from "./model.ts";
 import type { SparkTransfer, SparkTransferLeaf, TransferCoordinator } from "./model.ts";
 import { queryTransfersByIds } from "./query.ts";
@@ -126,9 +126,9 @@ async function recoverCompletedClaim(options: {
 
 /**
  * `claim_transfer` — receiver claim. Verifies the sender's per-leaf signature over
- * `sendLeafSigningDigest` and that each `secret_cipher` decrypts (inside the signer) to the key
- * whose public key the leaf was tweaked to, re-signs the refund transactions at their current
- * timelock with the derived `LEAF{leafId}` keys, then submits the `ClaimPackage`.
+ * `sendLeafSigningDigest`, re-signs the refund transactions at their current timelock with the
+ * derived `LEAF{leafId}` keys, then submits the `ClaimPackage`. The operators validate the
+ * key-tweak/refund binding against their authoritative leaf state before committing it.
  *
  * The new refunds are rebuilt locally from the sequence the SO reports in each leaf's
  * `intermediateRefundTx` — a coordinator reporting a wrong sequence only produces a refund the SO
@@ -178,22 +178,6 @@ export async function claimTransfer(
     if (!verifyLeafSignature(digest, transfer.senderIdentityPublicKey, leaf.sig)) {
       throw new SparkInputError(
         `claimTransfer: sender signature verification failed for leaf ${leaf.leaf.id}`,
-      );
-    }
-  }
-
-  const receivedKeys = await batchedReceivedPublicKeys(
-    signer,
-    claimLeaves.map((leaf) => leaf.secretCipher),
-  );
-  for (const [i, leaf] of claimLeaves.entries()) {
-    const received = receivedKeys[i];
-    if (received === undefined) {
-      throw new SparkError("claimTransfer: signer returned fewer public keys than requested");
-    }
-    if (!equalBytes(received, leaf.leaf.ownerSigningPublicKey)) {
-      throw new SparkInputError(
-        `claimTransfer: secret_cipher does not decrypt to the signing key of leaf ${leaf.leaf.id}`,
       );
     }
   }
