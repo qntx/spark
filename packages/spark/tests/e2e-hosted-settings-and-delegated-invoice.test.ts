@@ -10,7 +10,6 @@ import { claimPendingUntil } from "./support/local.ts";
 
 const CLAIM_DEADLINE_MS = 180_000;
 const SEND_DEADLINE_MS = 180_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 const [COORDINATOR] = sparkNetworkConfig("regtest").operators;
 
@@ -32,7 +31,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")(
       console.log("A balance:", balanceA);
       ctx.skip(
         balanceA < 3000,
-        `hosted account 0 holds ${balanceA} sats (< 3000) — fund ${FUNDED_ADDRESS} via the web faucet`,
+        `hosted account 0 holds ${balanceA} sats (< 3000) — fund ${walletA.address} via the web faucet`,
       );
 
       // A foreign session on the coordinator, authenticated as account 1.
@@ -114,7 +113,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")(
       console.log("balances:", balanceA0, balanceB0, balanceC0);
       ctx.skip(
         balanceA0 < 2500,
-        `hosted account 0 holds ${balanceA0} sats (< 2500) — fund ${FUNDED_ADDRESS} via the web faucet`,
+        `hosted account 0 holds ${balanceA0} sats (< 2500) — fund ${walletA.address} via the web faucet`,
       );
 
       // Account 2 is the payer; fund it over spark first so the three roles stay distinct.

@@ -4,6 +4,7 @@ import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 
 import { envSeed } from "../../scripts/env-seed.ts";
 import { createSparkClient } from "../../src/client/index.ts";
+import { encodeSparkAddress } from "../../src/core/address.ts";
 import { createMemorySparkStore } from "../../src/exit/store.ts";
 import type { LightningSendStatus } from "../../src/lightning/index.ts";
 import { createSparkSigner, sparkAccountKey } from "../../src/signer/index.ts";
@@ -23,6 +24,8 @@ export type HostedWallet = {
   readonly signer: ReturnType<typeof createSparkSigner>;
   readonly store: ReturnType<typeof createMemorySparkStore>;
   readonly client: ReturnType<typeof createSparkClient>;
+  /** The account's public regtest spark address, derived from the configured seed. */
+  readonly address: string;
   /** Every outflow the signer derived this session, in order of signature. */
   readonly outflows: SparkOutflow[];
 };
@@ -69,7 +72,11 @@ export async function hostedWallet(seed: Uint8Array, account: number): Promise<H
     fetch: globalThis.fetch,
     store,
   });
-  return { signer, store, client, outflows };
+  const address = encodeSparkAddress({
+    network: "regtest",
+    identityPublicKey: await signer.identityPublicKey(),
+  });
+  return { signer, store, client, address, outflows };
 }
 
 export const sleep = async (ms: number): Promise<void> =>

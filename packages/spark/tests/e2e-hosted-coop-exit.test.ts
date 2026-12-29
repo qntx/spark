@@ -8,7 +8,6 @@ import { hostedSeed, hostedWallet } from "./support/hosted.ts";
 
 const STATUS_POLLS = 6;
 const STATUS_POLL_DELAY_MS = 10_000;
-const FUNDED_ADDRESS = "sparkrt1pgssy2j63j3kmdzg54wavqs2z7yljfmk7j5adt5p4046lk5dzp7qjn3mz0ecyh";
 
 async function pollExitStatus(client: HostedWallet["client"], requestId: string): Promise<string> {
   let status = "";
@@ -48,7 +47,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest coopera
     console.log("A balance:", balanceA0);
     ctx.skip(
       balanceA0 < 3500,
-      `hosted account 0 holds ${balanceA0} sats (< 3500) — fund ${FUNDED_ADDRESS} via the web faucet`,
+      `hosted account 0 holds ${balanceA0} sats (< 3500) — fund ${walletA.address} via the web faucet`,
     );
 
     const quote = await clientA.withdrawals.quoteCooperativeExit({
@@ -141,7 +140,7 @@ describe.skipIf(process.env["SPARK_E2E_HOSTED"] !== "1")("hosted regtest coopera
     console.log("A balance:", balanceA0);
     ctx.skip(
       balanceA0 < 3500,
-      `hosted account 0 holds ${balanceA0} sats (< 3500) — fund ${FUNDED_ADDRESS} via the web faucet`,
+      `hosted account 0 holds ${balanceA0} sats (< 3500) — fund ${walletA.address} via the web faucet`,
     );
 
     const options = {
