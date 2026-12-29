@@ -79,6 +79,19 @@ function ensureLocked(): void {
   }
 }
 
+function ensureCargoChefLocked(): void {
+  const dockerfile = join(SPARK_REF, "Dockerfile");
+  const source = readFileSync(dockerfile, "utf8");
+  if (source.includes("RUN cargo install cargo-chef --locked")) {
+    return;
+  }
+  const marker = "RUN cargo install cargo-chef\n";
+  if (!source.includes(marker)) {
+    fail(`${dockerfile} does not install cargo-chef with the expected unpinned command`);
+  }
+  writeFileSync(dockerfile, source.replace(marker, "RUN cargo install cargo-chef --locked\n"));
+}
+
 /** HTTPS probe: any HTTP status means the TLS gRPC-web listener is up. */
 function probePort(port: number): boolean {
   const result = spawnSync(
@@ -197,6 +210,7 @@ const [command] = process.argv.slice(2);
 switch (command) {
   case "up":
     ensureLocked();
+    ensureCargoChefLocked();
     up();
     break;
   case "down":
@@ -204,6 +218,7 @@ switch (command) {
     break;
   case "reset":
     ensureLocked();
+    ensureCargoChefLocked();
     compose("down", "-v");
     up();
     break;
