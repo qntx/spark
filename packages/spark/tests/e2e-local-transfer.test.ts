@@ -267,7 +267,7 @@ async function claimVoutUntilAccepted(
       throw error;
     }
     await sleep(3000);
-    return claimVoutUntilAccepted(client, transaction, vout, deadline);
+    await claimVoutUntilAccepted(client, transaction, vout, deadline);
   }
 }
 

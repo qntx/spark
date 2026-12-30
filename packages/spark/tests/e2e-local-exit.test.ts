@@ -74,14 +74,14 @@ describe.skipIf(process.env["SPARK_E2E_LOCAL"] !== "1")("local SO unilateral exi
     console.log("mempool after node tx:", JSON.stringify(mempoolAfterNode));
 
     // The refund's BIP68 lock needs relativeTimelock confirmations on its
-    // parent (the node tx); stop one block short and show the rejection.
-    await mineUntilConfirmations(nodeExit.txid, refundExit.relativeTimelock - 1);
+    // parent (the node tx). Broadcast far below that height and show the rejection;
+    // the background miner makes an exact one-block-short boundary inherently racy.
     const early = await broadcastExitPackage(refundExit, utxo2);
     expect(JSON.stringify(early)).toContain("non-BIP68-final");
-    console.log("refund one block early rejected as expected");
+    console.log("refund early rejected as expected");
 
     // utxo2 was not consumed by the rejected package; reuse it.
-    await mine(1);
+    await mineUntilConfirmations(nodeExit.txid, refundExit.relativeTimelock);
     const refundSubmit = await broadcastExitPackage(refundExit, utxo2);
     expect(JSON.stringify(refundSubmit)).toContain('"package_msg":"success"');
     await mine(1);

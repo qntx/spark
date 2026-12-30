@@ -229,10 +229,9 @@ describe.skipIf(process.env["SPARK_E2E_LOCAL"] !== "1")("local SO invoices", () 
       expect(statusBy(statuses, openInvoice)).toBe("FINALIZED");
 
       // Paying the fixed invoice a second time is rejected by the SO.
-      const duplicate = await walletA.client.invoices.pay(fixedInvoice).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      const duplicate = await walletA.client.invoices
+        .pay(fixedInvoice)
+        .catch((error: unknown) => error);
       console.log("duplicate pay rejected with:", duplicate);
       expect(duplicate).toBeInstanceOf(Error);
 

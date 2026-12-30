@@ -866,7 +866,7 @@ describe("payLightningInvoice", () => {
     expect(input["reason"]).toBe(InitiatePreimageSwapRequest_Reason.SEND);
     const invoiceAmount = input["invoiceAmount"] as Record<string, any>;
     expect(invoiceAmount["valueSats"]).toBe(1000n);
-    expect(invoiceAmount["invoiceAmountProof"]["bolt11Invoice"]).toBe(invoice);
+    expect(invoiceAmount["invoiceAmountProof"].bolt11Invoice).toBe(invoice);
     expect(input["feeSats"]).toBe(7n);
     expect(bytesToHex(input["receiverIdentityPublicKey"])).toBe(bytesToHex(SSP_IDENTITY));
 
@@ -1223,12 +1223,7 @@ describe("payLightningInvoice", () => {
       invoice,
       maxFeeSats: 200,
       transferId: "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee",
-    }).then(
-      () => {
-        throw new Error("pay unexpectedly resolved");
-      },
-      (error: unknown) => error,
-    );
+    }).catch((error: unknown) => error);
     expect(error).toBeInstanceOf(SparkError);
     expect(error).not.toBeInstanceOf(SparkRequestError);
     expect(String(error)).toContain("differs across operators");
